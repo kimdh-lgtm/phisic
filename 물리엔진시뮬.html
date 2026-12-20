@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>물리 엔진 탐구 시뮬레이터</title>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--ink:#182230;--muted:#64748b;--line:#dce3ed;--blue:#2563eb;--green:#0f9d70}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif}
+header{padding:20px 16px 12px;max-width:1100px;margin:auto}
+h1{font-size:clamp(21px,4vw,30px);margin:0 0 6px}
+header p{margin:0;color:var(--muted);font-size:14px;line-height:1.5}
+main{max-width:1100px;margin:auto;padding:8px 16px 30px;display:grid;grid-template-columns: minmax(0,1.1fr) minmax(290px,.9fr);gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:15px;box-shadow:0 2px 8px #18223008}
+.card h2{font-size:17px;margin:0 0 12px}
+canvas{width:100%;display:block;background:#fbfdff;border:1px solid var(--line);border-radius:12px;touch-action:pan-y}
+#scene{height:260px}
+#chart{height:220px;margin-top:8px}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.control{padding:10px;background:#f8fafc;border-radius:11px}
+.control label{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:650;margin-bottom:7px}
+.control output{color:var(--blue);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--blue);min-height:28px}
+input[type=number]{width:80px;padding:7px;border:1px solid var(--line);border-radius:8px;font:inherit}
+.toggles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.toggle{display:flex;align-items:center;gap:8px;background:#f8fafc;padding:10px;border-radius:10px;font-size:13px}
+.toggle input{width:20px;height:20px;accent-color:var(--blue)}
+.buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button{border:0;border-radius:10px;padding:11px 14px;font:inherit;font-weight:700;background:var(--blue);color:white;min-height:44px;cursor:pointer}
+button.secondary{background:#e8eef8;color:#243247}
+button.green{background:var(--green)}
+button:disabled{opacity:.45}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.metric{background:#f1f5f9;border-radius:10px;padding:9px}
+.metric small{display:block;color:var(--muted);font-size:11px}
+.metric strong{font-size:17px;font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:var(--muted);line-height:1.55;margin:10px 0 0}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap}
+th,td{padding:7px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+@media(max-width:760px){main{grid-template-columns:1fr;padding:8px 10px 24px}header{padding:16px 12px 10px}.controls{grid-template-columns:1fr 1fr}#scene{height:230px}}
+@media(max-width:380px){.controls{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header>
+<h1>물리 엔진 탐구 시뮬레이터</h1>
+<p>관성·마찰력·공기 저항이 수평 운동에 미치는 영향을 비교합니다. 태블릿 터치 조작에 맞춰 제작했습니다.</p>
+</header>
+<main>
+<section class="card">
+<h2>① 운동 시뮬레이션</h2>
+<canvas id="scene" width="900" height="320"></canvas>
+<div class="metrics">
+ <div class="metric"><small>시간</small><strong id="mTime">0.00 s</strong></div>
+ <div class="metric"><small>속도</small><strong id="mVel">8.00 m/s</strong></div>
+ <div class="metric"><small>위치</small><strong id="mPos">0.00 m</strong></div>
+ <div class="metric"><small>가속도</small><strong id="mAcc">0.00 m/s²</strong></div>
+ <div class="metric"><small>알짜힘</small><strong id="mForce">0.00 N</strong></div>
+ <div class="metric"><small>상태</small><strong id="mState">대기 중</strong></div>
+</div>
+<div class="buttons">
+ <button id="run">▶ 시작</button><button class="secondary" id="step">한 단계</button>
+ <button class="secondary" id="reset">초기화</button><button class="green" id="csv">CSV 저장</button>
+</div>
+<p class="note">파란 공은 수평면 위 물체입니다. 화살표는 수평 방향의 힘을 나타냅니다. 바닥의 수직항력과 중력은 서로 상쇄된다고 가정합니다.</p>
+</section>
+<section class="card">
+<h2>② 실험 조건 설정</h2>
+<div class="controls">
+ <div class="control"><label>질량 <output id="massOut">1.0 kg</output></label><input id="mass" type="range" min="0.5" max="5" step="0.5" value="1"></div>
+ <div class="control"><label>초기 속도 <output id="velOut">8.0 m/s</output></label><input id="velocity" type="range" min="0" max="15" step="0.5" value="8"></div>
+ <div class="control"><label>마찰 계수 μ <output id="muOut">0.20</output></label><input id="mu" type="range" min="0" max="1" step="0.05" value="0.2"></div>
+ <div class="control"><label>공기 저항 계수 k <output id="kOut">0.10</output></label><input id="drag" type="range" min="0" max="1" step="0.05" value="0.1"></div>
+ <div class="control"><label>외력 <output id="forceOut">0.0 N</output></label><input id="force" type="range" min="-10" max="10" step="0.5" value="0"></div>
+ <div class="control"><label>계산 시간 간격 Δt <output id="dtOut">0.02 s</output></label><input id="dt" type="range" min="0.005" max="0.1" step="0.005" value="0.02"></div>
+</div>
+<div class="toggles">
+ <label class="toggle"><input id="friction" type="checkbox" checked> 마찰력 적용</label>
+ <label class="toggle"><input id="air" type="checkbox"> 공기 저항 적용</label>
+ <label class="toggle"><input id="gravity" type="checkbox" checked> 중력에 따른 수직항력</label>
+ <label class="toggle"><input id="vectors" type="checkbox" checked> 힘 벡터 표시</label>
+</div>
+<p class="note">모델 가정: 수평면에서 운동하며 중력가속도 g=9.8 m/s². 마찰력은 운동 중에는 운동 방향 반대인 μmg로, 정지 상태에서는 외력을 상쇄하는 정지 마찰력(최대 μmg)으로 단순화했습니다. 공기 저항은 -kv로 단순화했습니다. 실제 공기 저항은 속도의 제곱에 비례하는 경우도 있습니다. 이 시뮬레이터는 정지 마찰을 최대값 μmg로 단순화해 처리하며, 충돌은 구현하지 않았습니다.</p>
+</section>
+<section class="card">
+<h2>③ 시간에 따른 속도 변화</h2>
+<canvas id="chart" width="900" height="300"></canvas>
+<div class="legend"><span><i class="dot" style="background:#2563eb"></i>속도</span><span>가로축: 시간(s), 세로축: 속도(m/s)</span></div>
+</section>
+<section class="card">
+<h2>④ 실험 기록</h2>
+<p class="note">시작하거나 한 단계씩 진행하면 기록이 쌓입니다. CSV 저장을 눌러 스프레드시트에서 분석할 수 있습니다.</p>
+<div class="tablewrap">
+<table><thead><tr><th>시간(s)</th><th>위치(m)</th><th>속도(m/s)</th><th>가속도(m/s²)</th><th>알짜힘(N)</th></tr></thead><tbody id="records"><tr><td colspan="5" style="text-align:center;color:#64748b">아직 기록이 없습니다.</td></tr></tbody></table>
+</div>
+</section>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id), scene=$('scene'),ctx=scene.getContext('2d'),chart=$('chart'),cctx=chart.getContext('2d');
+const controls=['mass','velocity','mu','drag','force','dt'];
+const state={t:0,x:0,v:8,a:0,F:0,running:false,rows:[],last:0,accum:0,raf:0};
+const g=9.8;
+function val(id){return Number($(id).value)}
+function settings(){return {m:val('mass'),v0:val('velocity'),mu:val('mu'),k:val('drag'),external:val('force'),dt:val('dt'),friction:$('friction').checked,air:$('air').checked,gravity:$('gravity').checked}}
+function fmt(n,d=2){return Number(n).toFixed(d)}
+function updateLabels(){
+ $('massOut').textContent=fmt(val('mass'),1)+' kg';$('velOut').textContent=fmt(val('velocity'),1)+' m/s';
+ $('muOut').textContent=fmt(val('mu'),2);$('kOut').textContent=fmt(val('drag'),2);
+ $('forceOut').textContent=fmt(val('force'),1)+' N';$('dtOut').textContent=fmt(val('dt'),3)+' s';
+}
+function calc(){
+ const s=settings();
+ const normal=s.gravity?s.m*g:0;
+ let friction=0;
+
+ if(s.friction){
+  const maxStatic=s.mu*normal;
+  if(Math.abs(state.v)>0.0001){
+   // 운동 중에는 마찰력이 현재 운동 방향의 반대로 작용한다.
+   friction=-Math.sign(state.v)*maxStatic;
+  }else{
+   // 정지 상태에서는 정지 마찰력이 외력을 상쇄하되 최대값을 넘지 않는다.
+   friction=Math.max(-maxStatic,Math.min(maxStatic,-s.external));
+  }
+ }
+
+ let f=s.external+friction;
+ if(s.air) f-=s.k*state.v;
+ state.F=f;state.a=f/s.m;
+}
+function record(redraw=true){
+ calc();state.rows.push({t:state.t,x:state.x,v:state.v,a:state.a,F:state.F});
+ if(state.rows.length>2000)state.rows.shift();
+ if(redraw)updateUI();
+}
+function advance(redraw=false){
+ const s=settings();calc();
+ const oldV=state.v;
+ let nextV=oldV+state.a*s.dt;
+
+ // 정지 마찰력이 외력을 버틸 수 있다면, 한 계산 단계에서 속도가
+ // 반대 방향으로 튀는 수치적 오버슈트를 막고 정확히 정지시킨다.
+ const maxStatic=s.friction?s.mu*s.m*(s.gravity?g:0):0;
+ if(s.friction && Math.abs(s.external)<=maxStatic+1e-10 &&
+    oldV*nextV<=0){
+  nextV=0;
+ }
+
+ // 속도 평균을 사용해 위치를 갱신하여 정지 직전의 거리 오차를 줄인다.
+ state.x+=(oldV+nextV)*0.5*s.dt;
+ state.v=nextV;
+ state.t+=s.dt;
+ record(redraw);
+}
+function reset(){
+ state.running=false;cancelAnimationFrame(state.raf);state.t=0;state.x=0;state.v=val('velocity');state.a=0;state.F=0;state.rows=[];record();$('run').textContent='▶ 시작';$('mState').textContent='대기 중';
+}
+function drawScene(){
+ const w=scene.width,h=scene.height;ctx.clearRect(0,0,w,h);
+ ctx.fillStyle='#fbfdff';ctx.fillRect(0,0,w,h);
+ const base=245;ctx.strokeStyle='#64748b';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(35,base);ctx.lineTo(w-35,base);ctx.stroke();
+ ctx.strokeStyle='#d7e0ec';ctx.lineWidth=1;
+ for(let i=0;i<18;i++){let x=35+i*48;ctx.beginPath();ctx.moveTo(x,base);ctx.lineTo(x,base+9);ctx.stroke()}
+ const px=70+Math.min(state.x,Math.max(0,(w-150)/25))*25,py=base-28;
+ ctx.fillStyle='#2563eb';ctx.beginPath();ctx.arc(px,py,25,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='white';ctx.font='bold 15px system-ui';ctx.textAlign='center';ctx.fillText('m',px,py+5);
+ ctx.fillStyle='#334155';ctx.font='15px system-ui';ctx.textAlign='left';ctx.fillText('이동 거리: '+fmt(state.x)+' m',38,35);
+ if($('vectors').checked){
+  const s=settings();let y=py-42;
+  const drawArrow=(force,color,label,offset)=>{
+   if(Math.abs(force)<.01)return;
+   let len=Math.min(130,Math.abs(force)*8),dir=Math.sign(force);
+   let sx=px,ex=px+dir*len,ey=y+offset;
+   ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(sx,ey);ctx.lineTo(ex,ey);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(ex,ey);ctx.lineTo(ex-dir*12,ey-7);ctx.lineTo(ex-dir*12,ey+7);ctx.closePath();ctx.fill();
+   ctx.font='13px system-ui';ctx.fillText(label,Math.min(Math.max(35,ex-30),w-100),ey-9);
+  };
+  drawArrow(s.external,'#0f9d70','외력',-20);
+  if(s.friction && state.v!==0)drawArrow(-Math.sign(state.v)*s.mu*s.m*(s.gravity?g:0),'#dc6b32','마찰력',0);
+  if(s.air)drawArrow(-s.k*state.v,'#9333ea','공기 저항',20);
+ }
+}
+function drawChart(){
+ const w=chart.width,h=chart.height;cctx.clearRect(0,0,w,h);cctx.fillStyle='#fbfdff';cctx.fillRect(0,0,w,h);
+ const rows=state.rows;if(rows.length<2){cctx.fillStyle='#64748b';cctx.font='20px system-ui';cctx.fillText('시뮬레이션을 시작하면 그래프가 표시됩니다.',35,70);return}
+ const shown=rows.slice(-450),maxT=Math.max(.1,shown[shown.length-1].t),minV=Math.min(0,...shown.map(r=>r.v)),maxV=Math.max(1,...shown.map(r=>r.v)),pad=48;
+ cctx.strokeStyle='#dce3ed';cctx.lineWidth=1;
+ for(let i=0;i<5;i++){let y=pad+i*(h-2*pad)/4;cctx.beginPath();cctx.moveTo(pad,y);cctx.lineTo(w-15,y);cctx.stroke()}
+ cctx.fillStyle='#64748b';cctx.font='13px system-ui';cctx.fillText(fmt(maxV,1)+' m/s',5,pad+5);cctx.fillText(fmt(minV,1),12,h-pad);cctx.fillText('0 s',pad,h-12);cctx.fillText(fmt(maxT,1)+' s',w-75,h-12);
+ cctx.strokeStyle='#2563eb';cctx.lineWidth=4;cctx.beginPath();
+ shown.forEach((r,i)=>{let x=pad+r.t/maxT*(w-pad-20),y=h-pad-(r.v-minV)/(maxV-minV||1)*(h-2*pad);if(i===0)cctx.moveTo(x,y);else cctx.lineTo(x,y)});cctx.stroke();
+}
+function updateUI(){
+ $('mTime').textContent=fmt(state.t)+' s';$('mVel').textContent=fmt(state.v)+' m/s';$('mPos').textContent=fmt(state.x)+' m';
+ $('mAcc').textContent=fmt(state.a)+' m/s²';$('mForce').textContent=fmt(state.F)+' N';
+ if(state.running)$('mState').textContent='실행 중';else if(state.t>0)$('mState').textContent='일시 정지';else $('mState').textContent='대기 중';
+ drawScene();drawChart();
+ const body=$('records');let rows=state.rows.slice(-8).reverse();
+ body.innerHTML=rows.length?rows.map(r=>`<tr><td>${fmt(r.t)}</td><td>${fmt(r.x)}</td><td>${fmt(r.v)}</td><td>${fmt(r.a)}</td><td>${fmt(r.F)}</td></tr>`).join(''):'<tr><td colspan="5">아직 기록이 없습니다.</td></tr>';
+}
+function loop(ts){
+ if(!state.running)return;
+ if(!state.last)state.last=ts;let elapsed=Math.min((ts-state.last)/1000,.08);state.last=ts;state.accum+=elapsed;
+ const dt=settings().dt;let count=0;
+ while(state.accum>=dt&&count<20){advance(false);state.accum-=dt;count++}
+ if(count>0)updateUI();
+ state.raf=requestAnimationFrame(loop);
+}
+$('run').addEventListener('click',()=>{
+ state.running=!state.running;
+ if(state.running){$('run').textContent='Ⅱ 일시 정지';state.last=0;state.raf=requestAnimationFrame(loop)}
+ else{$('run').textContent='▶ 계속';cancelAnimationFrame(state.raf);updateUI()}
+});
+$('step').addEventListener('click',()=>{if(state.running)return;advance(true)});
+$('reset').addEventListener('click',reset);
+controls.forEach(id=>$(id).addEventListener('input',()=>{updateLabels();if(id==='velocity'&&state.t===0)state.v=val('velocity');if(!state.running)record()}));
+['friction','air','gravity','vectors'].forEach(id=>$(id).addEventListener('change',()=>{if(!state.running)record();else updateUI()}));
+$('csv').addEventListener('click',()=>{
+ if(!state.rows.length)return;
+ const s=settings(),header='time_s,position_m,velocity_m_s,acceleration_m_s2,net_force_N';
+ const lines=state.rows.map(r=>[r.t,r.x,r.v,r.a,r.F].map(n=>Number(n).toFixed(5)).join(','));
+ const blob=new Blob(['\uFEFF'+header+'\n'+lines.join('\n')],{type:'text/csv;charset=utf-8'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='physics_engine_experiment.csv';a.click();URL.revokeObjectURL(url);
+});
+updateLabels();reset();
+})();
+</script>
+</body>
+</html>
